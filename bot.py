@@ -6,7 +6,7 @@ from threading import Thread
 
 TOKEN_TELEGRAM = os.environ.get("TOKEN_TELEGRAM")
 TOKEN_GITHUB = os.environ.get("TOKEN_GITHUB")
- = "REPO_NAME = "joacoramirez257-dot/base-ssh"
+= "REPO_NAME = "joacoramirez257-dot/base-ssh"
 
 bot = telebot.TeleBot(TOKEN_TELEGRAM)
 g = Github(TOKEN_GITHUB)
