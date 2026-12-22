@@ -1,4 +1,4 @@
 pyTelegramBotAPI
 PyGithub
-flask
+Flask
 paramiko
