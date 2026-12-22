@@ -12,6 +12,7 @@ TOKEN_TELEGRAM = os.environ.get("TOKEN_TELEGRAM", "").strip()
 TOKEN_GITHUB = os.environ.get("TOKEN_GITHUB", "").strip()
 REPO_NAME = "joacoramirez257-dot/base"
 ARCHIVO_KEYS = "keys.txt"
+URL_SCRIPT_RAW = f"https://githubusercontent.com{REPO_NAME}/main/instalar.sh"
 ADMIN_ID = int(os.environ.get("ADMIN_ID", "0"))
 
 bot = telebot.TeleBot(TOKEN_TELEGRAM)
@@ -19,7 +20,7 @@ app = Flask(__name__)
 
 @app.route('/')
 def home():
-    return "Generador de Keys Activo"
+    return "Generador Script y Keys Activo"
 
 def run_web():
     port = int(os.environ.get("PORT", 10000))
@@ -34,11 +35,12 @@ def es_admin(user_id):
         return True
     return user_id == ADMIN_ID
 
-def generar_codigo_key():
-    p1 = ''.join(random.choices(string.ascii_uppercase + string.digits, k=4))
-    p2 = ''.join(random.choices(string.ascii_uppercase + string.digits, k=4))
-    p3 = ''.join(random.choices(string.ascii_uppercase + string.digits, k=4))
-    return f"KEY-{p1}-{p2}-{p3}"
+def generar_key_larga():
+    bloques = [
+        ''.join(random.choices(string.ascii_uppercase + string.digits, k=6))
+        for _ in range(5)
+    ]
+    return "JOACO-" + "-".join(bloques)
 
 def leer_base():
     repo = get_repo()
@@ -59,7 +61,7 @@ def guardar_base(lineas, sha, mensaje):
 
 def teclado_inline():
     markup = types.InlineKeyboardMarkup(row_width=2)
-    btn_crear = types.InlineKeyboardButton("🔑 Generar Key", callback_data="btn_crear")
+    btn_crear = types.InlineKeyboardButton("🔑 Generar Script + Key", callback_data="btn_crear")
     btn_renovar = types.InlineKeyboardButton("🔄 Renovar Key", callback_data="btn_renovar")
     btn_borrar = types.InlineKeyboardButton("🗑️ Eliminar Key", callback_data="btn_borrar")
     btn_lista = types.InlineKeyboardButton("📋 Keys Activas", callback_data="btn_lista")
@@ -71,8 +73,8 @@ def menu_principal(message):
     if not es_admin(message.from_user.id):
         return
     texto = (
-        "🛡️ *GENERADOR DE KEYS Y LICENCIAS*\n\n"
-        "Administra las Keys de tus scripts y apps 100% desde GitHub sin VPS:"
+        "🛡️ *GENERADOR OFICIAL DE SCRIPT & KEYS*\n\n"
+        "Genera el instalador completo y su Key de acceso verificada en GitHub:"
     )
     bot.send_message(message.chat.id, texto, parse_mode="Markdown", reply_markup=teclado_inline())
 
@@ -84,15 +86,15 @@ def manejar_botones(call):
     chat_id = call.message.chat.id
 
     if call.data == "btn_crear":
-        msg = bot.send_message(chat_id, "👤 *Paso 1 de 2:* Escribe el **nombre del cliente o etiqueta** para esta Key:\n_(Ejemplo: eduardo)_", parse_mode="Markdown")
+        msg = bot.send_message(chat_id, "👤 *Paso 1 de 2:* Escribe el **nombre del cliente o servidor**:\n_(Ejemplo: eduardo)_", parse_mode="Markdown")
         bot.register_next_step_handler(msg, paso_dias_crear)
 
     elif call.data == "btn_renovar":
-        msg = bot.send_message(chat_id, "🔄 *Paso 1 de 2:* Escribe el **nombre del cliente** o la **Key** a renovar:", parse_mode="Markdown")
+        msg = bot.send_message(chat_id, "🔄 *Paso 1 de 2:* Escribe el **nombre del cliente** a renovar:", parse_mode="Markdown")
         bot.register_next_step_handler(msg, paso_dias_renovar)
 
     elif call.data == "btn_borrar":
-        msg = bot.send_message(chat_id, "🗑️ Escribe el **nombre del cliente** o la **Key** que quieres eliminar:", parse_mode="Markdown")
+        msg = bot.send_message(chat_id, "🗑️ Escribe el **nombre del cliente** que quieres eliminar:", parse_mode="Markdown")
         bot.register_next_step_handler(msg, procesar_borrar)
 
     elif call.data == "btn_lista":
@@ -106,38 +108,47 @@ def manejar_botones(call):
             for l in activas:
                 partes = l.split("|")
                 resumen.append(f"👤 *{partes[0]}*\n🔑 `{partes[1]}`\n📅 Vence: `{partes[2]}`")
-            texto = "📋 *KEYS REGISTRADAS EN GITHUB:*\n\n" + "\n\n".join(resumen)
+            texto = "📋 *KEYS ACTIVAS EN GITHUB:*\n\n" + "\n\n".join(resumen)
             bot.send_message(chat_id, texto, parse_mode="Markdown", reply_markup=teclado_inline())
         except Exception as e:
             bot.send_message(chat_id, f"❌ Error leyendo base: {str(e)}", reply_markup=teclado_inline())
 
 def paso_dias_crear(message):
     cliente = message.text.strip().replace("|", "")
-    msg = bot.send_message(message.chat.id, f"⏳ *Paso 2 de 2:* ¿Cuántos **días** de duración tendrá la Key de `{cliente}`?\n_(Ejemplo: 30)_", parse_mode="Markdown")
+    msg = bot.send_message(message.chat.id, f"⏳ *Paso 2 de 2:* ¿Cuántos **días** de duración tendrá `{cliente}`?\n_(Ejemplo: 30)_", parse_mode="Markdown")
     bot.register_next_step_handler(msg, finalizar_crear, cliente)
 
 def finalizar_crear(message, cliente):
     try:
         dias = int(message.text.strip())
         fecha_exp = (datetime.now() + timedelta(days=dias)).strftime("%Y-%m-%d")
-        nueva_key = generar_codigo_key()
+        nueva_key = generar_key_larga()
 
         lineas, sha = leer_base()
         lineas = [l for l in lineas if not l.startswith("#")]
         lineas.append(f"{cliente}|{nueva_key}|{fecha_exp}")
-        guardar_base(lineas, sha, f"Nueva key para {cliente}")
+        guardar_base(lineas, sha, f"Key generada para {cliente}")
 
-        raw_url = f"https://githubusercontent.com{REPO_NAME}/main/{ARCHIVO_KEYS}"
+        comando_instalacion = (
+            f"apt update -y && apt upgrade -y && "
+            f"wget -O instalar.sh {URL_SCRIPT_RAW} && "
+            f"chmod +x instalar.sh && ./instalar.sh"
+        )
+
         respuesta = (
-            f"✅ *KEY GENERADA CON ÉXITO*\n\n"
+            f"✅ *SCRIPT + KEY GENERADOS*\n"
+            f"━━━━━━━━━━━━━━━━━━━━━━\n"
             f"👤 *Cliente:* `{cliente}`\n"
-            f"🔑 *Key:* `{nueva_key}`\n"
-            f"📅 *Vence:* `{fecha_exp}` ({dias} días)\n\n"
-            f"🔗 *URL de verificación (Raw):*\n`{raw_url}`"
+            f"📅 *Vencimiento:* `{fecha_exp}` ({dias} días)\n\n"
+            f"📜 *COMANDO DE INSTALACIÓN (Copia y pega):*\n"
+            f"```bash\n{comando_instalacion}\n```\n"
+            f"🔑 *TU KEY DE ACCESO:*\n"
+            f"`{nueva_key}`\n"
+            f"━━━━━━━━━━━━━━━━━━━━━━"
         )
         bot.send_message(message.chat.id, respuesta, parse_mode="Markdown", reply_markup=teclado_inline())
     except ValueError:
-        bot.send_message(message.chat.id, "❌ Escribe solo un número de días (ej: `30`). Toca *🔑 Generar Key* de nuevo.", parse_mode="Markdown", reply_markup=teclado_inline())
+        bot.send_message(message.chat.id, "❌ Escribe solo un número de días (ej: `30`).", parse_mode="Markdown", reply_markup=teclado_inline())
     except Exception as e:
         bot.send_message(message.chat.id, f"❌ Error: {str(e)}", reply_markup=teclado_inline())
 
