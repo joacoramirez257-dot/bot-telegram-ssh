@@ -63,10 +63,6 @@ def ejecutar_ssh(comando):
 def menu_principal(message):
     if not es_admin(message.from_user.id):
         return
-    # Limpia el teclado de abajo si había quedado abierto antes
-    msg_temp = bot.send_message(message.chat.id, "⏳ Cargando panel...", reply_markup=types.ReplyKeyboardRemove())
-    bot.delete_message(message.chat.id, msg_temp.message_id)
-
     texto = (
         "🛡️ *PANEL DE CONTROL SSH - VPS*\n\n"
         "Selecciona una opción para administrar tu servidor:"
@@ -81,15 +77,15 @@ def manejar_botones(call):
     chat_id = call.message.chat.id
 
     if call.data == "btn_crear":
-        msg = bot.send_message(chat_id, "👤 Escribe los datos separados por espacio:\n`usuario clave dias`\n\nEjemplo: `juan 1234 30`", parse_mode="Markdown")
-        bot.register_next_step_handler(msg, procesar_crear)
+        msg = bot.send_message(chat_id, "👤 *Paso 1 de 3:* Escribe el **nombre de usuario**:\n_(Ejemplo: santi)_", parse_mode="Markdown")
+        bot.register_next_step_handler(msg, paso_usuario)
 
     elif call.data == "btn_renovar":
-        msg = bot.send_message(chat_id, "🔄 Escribe el usuario y los días a renovar:\n`usuario dias`\n\nEjemplo: `juan 30`", parse_mode="Markdown")
-        bot.register_next_step_handler(msg, procesar_renovar)
+        msg = bot.send_message(chat_id, "🔄 *Paso 1 de 2:* Escribe el **nombre de usuario** a renovar:", parse_mode="Markdown")
+        bot.register_next_step_handler(msg, paso_renovar_usuario)
 
     elif call.data == "btn_borrar":
-        msg = bot.send_message(chat_id, "🗑️ Escribe el nombre del usuario que quieres eliminar:\n\nEjemplo: `juan`", parse_mode="Markdown")
+        msg = bot.send_message(chat_id, "🗑️ Escribe el **nombre de usuario** que quieres eliminar:", parse_mode="Markdown")
         bot.register_next_step_handler(msg, procesar_borrar)
 
     elif call.data == "btn_lista":
@@ -126,14 +122,20 @@ def manejar_botones(call):
         except Exception as e:
             bot.send_message(chat_id, f"❌ Error instalando puertos: {str(e)}", reply_markup=teclado_inline())
 
-def procesar_crear(message):
-    try:
-        datos = message.text.split()
-        if len(datos) != 3:
-            bot.send_message(message.chat.id, "❌ Formato incorrecto. Toca *➕ Crear SSH* e intenta así:\n`juan 1234 30`", parse_mode="Markdown", reply_markup=teclado_inline())
-            return
+# --- CREAR PASO A PASO ---
+def paso_usuario(message):
+    usuario = message.text.strip()
+    msg = bot.send_message(message.chat.id, f"🔑 *Paso 2 de 3:* Escribe la **contraseña** para `{usuario}`:\n_(Ejemplo: 1234)_", parse_mode="Markdown")
+    bot.register_next_step_handler(msg, paso_password, usuario)
 
-        usuario, password, dias = datos[0], datos[1], int(datos[2])
+def paso_password(message, usuario):
+    password = message.text.strip()
+    msg = bot.send_message(message.chat.id, f"⏳ *Paso 3 de 3:* ¿Cuántos **días** de duración tendrá `{usuario}`?\n_(Ejemplo: 30)_", parse_mode="Markdown")
+    bot.register_next_step_handler(msg, finalizar_crear, usuario, password)
+
+def finalizar_crear(message, usuario, password):
+    try:
+        dias = int(message.text.strip())
         fecha_exp = (datetime.now() + timedelta(days=dias)).strftime("%Y-%m-%d")
 
         cmd = (
@@ -163,17 +165,20 @@ def procesar_crear(message):
             f"🔌 *Puertos:* `22, 80, 443`"
         )
         bot.send_message(message.chat.id, respuesta, parse_mode="Markdown", reply_markup=teclado_inline())
+    except ValueError:
+        bot.send_message(message.chat.id, "❌ Debes escribir solo un número de días (ej: `30`). Vuelve a tocar *➕ Crear SSH*.", parse_mode="Markdown", reply_markup=teclado_inline())
     except Exception as e:
         bot.send_message(message.chat.id, f"❌ Error: {str(e)}", reply_markup=teclado_inline())
 
-def procesar_renovar(message):
-    try:
-        datos = message.text.split()
-        if len(datos) != 2:
-            bot.send_message(message.chat.id, "❌ Formato incorrecto. Usa: `juan 30`", parse_mode="Markdown", reply_markup=teclado_inline())
-            return
+# --- RENOVAR PASO A PASO ---
+def paso_renovar_usuario(message):
+    usuario = message.text.strip()
+    msg = bot.send_message(message.chat.id, f"📅 *Paso 2 de 2:* ¿Cuántos **días** quieres darle a `{usuario}`?\n_(Ejemplo: 30)_", parse_mode="Markdown")
+    bot.register_next_step_handler(msg, finalizar_renovar, usuario)
 
-        usuario, dias = datos[0], int(datos[1])
+def finalizar_renovar(message, usuario):
+    try:
+        dias = int(message.text.strip())
         fecha_exp = (datetime.now() + timedelta(days=dias)).strftime("%Y-%m-%d")
         _, error = ejecutar_ssh(f"usermod -e {fecha_exp} {usuario}")
         if error:
@@ -182,6 +187,7 @@ def procesar_renovar(message):
     except Exception as e:
         bot.send_message(message.chat.id, f"❌ Error: {str(e)}", reply_markup=teclado_inline())
 
+# --- ELIMINAR ---
 def procesar_borrar(message):
     try:
         usuario = message.text.strip()
