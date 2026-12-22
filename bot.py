@@ -1,7 +1,8 @@
 import os
+import random
+import string
 import telebot
 from telebot import types
-import paramiko
 from datetime import datetime, timedelta
 from github import Github
 from flask import Flask
@@ -10,10 +11,7 @@ from threading import Thread
 TOKEN_TELEGRAM = os.environ.get("TOKEN_TELEGRAM", "").strip()
 TOKEN_GITHUB = os.environ.get("TOKEN_GITHUB", "").strip()
 REPO_NAME = "joacoramirez257-dot/base"
-
-VPS_IP = os.environ.get("VPS_IP", "SIN_IP").strip()
-VPS_USER = "root"
-VPS_PASS = os.environ.get("VPS_PASS", "SIN_CLAVE").strip()
+ARCHIVO_KEYS = "keys.txt"
 ADMIN_ID = int(os.environ.get("ADMIN_ID", "0"))
 
 bot = telebot.TeleBot(TOKEN_TELEGRAM)
@@ -21,7 +19,7 @@ app = Flask(__name__)
 
 @app.route('/')
 def home():
-    return "Bot SSH Activo"
+    return "Generador de Keys Activo"
 
 def run_web():
     port = int(os.environ.get("PORT", 10000))
@@ -36,36 +34,45 @@ def es_admin(user_id):
         return True
     return user_id == ADMIN_ID
 
+def generar_codigo_key():
+    p1 = ''.join(random.choices(string.ascii_uppercase + string.digits, k=4))
+    p2 = ''.join(random.choices(string.ascii_uppercase + string.digits, k=4))
+    p3 = ''.join(random.choices(string.ascii_uppercase + string.digits, k=4))
+    return f"KEY-{p1}-{p2}-{p3}"
+
+def leer_base():
+    repo = get_repo()
+    try:
+        archivo = repo.get_contents(ARCHIVO_KEYS)
+        lineas = archivo.decoded_content.decode().splitlines()
+        return lineas, archivo.sha
+    except Exception:
+        return [], None
+
+def guardar_base(lineas, sha, mensaje):
+    repo = get_repo()
+    contenido = "\n".join(lineas) if lineas else "# LISTA DE KEYS ACTIVAS"
+    if sha:
+        repo.update_file(ARCHIVO_KEYS, mensaje, contenido, sha)
+    else:
+        repo.create_file(ARCHIVO_KEYS, mensaje, contenido)
+
 def teclado_inline():
     markup = types.InlineKeyboardMarkup(row_width=2)
-    btn_crear = types.InlineKeyboardButton("➕ Crear SSH", callback_data="btn_crear")
-    btn_renovar = types.InlineKeyboardButton("🔄 Renovar Usuario", callback_data="btn_renovar")
-    btn_borrar = types.InlineKeyboardButton("🗑️ Eliminar Usuario", callback_data="btn_borrar")
-    btn_lista = types.InlineKeyboardButton("📋 Lista Usuarios", callback_data="btn_lista")
-    btn_estado = types.InlineKeyboardButton("📊 Estado VPS", callback_data="btn_estado")
-    btn_puertos = types.InlineKeyboardButton("🛠️ Instalar Puertos", callback_data="btn_puertos")
-    markup.add(btn_crear, btn_renovar, btn_borrar, btn_lista, btn_estado, btn_puertos)
+    btn_crear = types.InlineKeyboardButton("🔑 Generar Key", callback_data="btn_crear")
+    btn_renovar = types.InlineKeyboardButton("🔄 Renovar Key", callback_data="btn_renovar")
+    btn_borrar = types.InlineKeyboardButton("🗑️ Eliminar Key", callback_data="btn_borrar")
+    btn_lista = types.InlineKeyboardButton("📋 Keys Activas", callback_data="btn_lista")
+    markup.add(btn_crear, btn_renovar, btn_borrar, btn_lista)
     return markup
-
-def ejecutar_ssh(comando):
-    if VPS_IP == "SIN_IP" or VPS_PASS == "SIN_CLAVE" or not VPS_IP:
-        raise Exception("Falta configurar VPS_IP y VPS_PASS en Render.")
-    ssh = paramiko.SSHClient()
-    ssh.set_missing_host_key_policy(paramiko.AutoAddPolicy())
-    ssh.connect(VPS_IP, username=VPS_USER, password=VPS_PASS, timeout=12)
-    stdin, stdout, stderr = ssh.exec_command(comando)
-    salida = stdout.read().decode().strip()
-    error = stderr.read().decode().strip()
-    ssh.close()
-    return salida, error
 
 @bot.message_handler(commands=['start', 'help', 'menu'])
 def menu_principal(message):
     if not es_admin(message.from_user.id):
         return
     texto = (
-        "🛡️ *PANEL DE CONTROL SSH - VPS*\n\n"
-        "Selecciona una opción para administrar tu servidor:"
+        "🛡️ *GENERADOR DE KEYS Y LICENCIAS*\n\n"
+        "Administra las Keys de tus scripts y apps 100% desde GitHub sin VPS:"
     )
     bot.send_message(message.chat.id, texto, parse_mode="Markdown", reply_markup=teclado_inline())
 
@@ -77,128 +84,102 @@ def manejar_botones(call):
     chat_id = call.message.chat.id
 
     if call.data == "btn_crear":
-        msg = bot.send_message(chat_id, "👤 *Paso 1 de 3:* Escribe el **nombre de usuario**:\n_(Ejemplo: santi)_", parse_mode="Markdown")
-        bot.register_next_step_handler(msg, paso_usuario)
+        msg = bot.send_message(chat_id, "👤 *Paso 1 de 2:* Escribe el **nombre del cliente o etiqueta** para esta Key:\n_(Ejemplo: eduardo)_", parse_mode="Markdown")
+        bot.register_next_step_handler(msg, paso_dias_crear)
 
     elif call.data == "btn_renovar":
-        msg = bot.send_message(chat_id, "🔄 *Paso 1 de 2:* Escribe el **nombre de usuario** a renovar:", parse_mode="Markdown")
-        bot.register_next_step_handler(msg, paso_renovar_usuario)
+        msg = bot.send_message(chat_id, "🔄 *Paso 1 de 2:* Escribe el **nombre del cliente** o la **Key** a renovar:", parse_mode="Markdown")
+        bot.register_next_step_handler(msg, paso_dias_renovar)
 
     elif call.data == "btn_borrar":
-        msg = bot.send_message(chat_id, "🗑️ Escribe el **nombre de usuario** que quieres eliminar:", parse_mode="Markdown")
+        msg = bot.send_message(chat_id, "🗑️ Escribe el **nombre del cliente** o la **Key** que quieres eliminar:", parse_mode="Markdown")
         bot.register_next_step_handler(msg, procesar_borrar)
 
     elif call.data == "btn_lista":
         try:
-            salida, _ = ejecutar_ssh("awk -F: '$3 >= 1000 && $1 != \"nobody\" {print $1}' /etc/passwd")
-            if not salida:
-                bot.send_message(chat_id, "📋 No hay usuarios SSH creados en el VPS.", reply_markup=teclado_inline())
+            lineas, _ = leer_base()
+            activas = [l for l in lineas if "|" in l]
+            if not activas:
+                bot.send_message(chat_id, "📋 No hay Keys registradas todavía.", reply_markup=teclado_inline())
                 return
-            usuarios = salida.splitlines()
-            lista_txt = "\n".join([f"• `{u}`" for u in usuarios])
-            bot.send_message(chat_id, f"📋 *Usuarios en VPS ({len(usuarios)}):*\n\n{lista_txt}", parse_mode="Markdown", reply_markup=teclado_inline())
+            resumen = []
+            for l in activas:
+                partes = l.split("|")
+                resumen.append(f"👤 *{partes[0]}*\n🔑 `{partes[1]}`\n📅 Vence: `{partes[2]}`")
+            texto = "📋 *KEYS REGISTRADAS EN GITHUB:*\n\n" + "\n\n".join(resumen)
+            bot.send_message(chat_id, texto, parse_mode="Markdown", reply_markup=teclado_inline())
         except Exception as e:
-            bot.send_message(chat_id, f"❌ Error: {str(e)}", reply_markup=teclado_inline())
+            bot.send_message(chat_id, f"❌ Error leyendo base: {str(e)}", reply_markup=teclado_inline())
 
-    elif call.data == "btn_estado":
-        try:
-            salida, _ = ejecutar_ssh("uptime -p && free -m | awk 'NR==2{printf \"RAM: %s/%sMB\", $3,$2}'")
-            bot.send_message(chat_id, f"📊 *Estado del VPS ({VPS_IP}):*\n\n🟢 En línea\n⏱️ {salida}", parse_mode="Markdown", reply_markup=teclado_inline())
-        except Exception as e:
-            bot.send_message(chat_id, f"🔴 Sin conexión al VPS: {str(e)}", reply_markup=teclado_inline())
+def paso_dias_crear(message):
+    cliente = message.text.strip().replace("|", "")
+    msg = bot.send_message(message.chat.id, f"⏳ *Paso 2 de 2:* ¿Cuántos **días** de duración tendrá la Key de `{cliente}`?\n_(Ejemplo: 30)_", parse_mode="Markdown")
+    bot.register_next_step_handler(msg, finalizar_crear, cliente)
 
-    elif call.data == "btn_puertos":
-        try:
-            bot.send_message(chat_id, "⏳ Configurando Dropbear en puertos 80 y 443 en tu VPS...")
-            cmd = (
-                "apt-get update -y && apt-get install -y dropbear && "
-                "sed -i 's/NO_START=1/NO_START=0/g' /etc/default/dropbear && "
-                "sed -i 's/DROPBEAR_PORT=22/DROPBEAR_PORT=443/g' /etc/default/dropbear && "
-                "sed -i 's/DROPBEAR_EXTRA_ARGS=/DROPBEAR_EXTRA_ARGS=\"-p 80\"/g' /etc/default/dropbear && "
-                "service dropbear restart"
-            )
-            ejecutar_ssh(cmd)
-            bot.send_message(chat_id, "✅ *Puertos 80 y 443 activos* en tu VPS. Ya puedes conectar tu app VPN con la IP.", parse_mode="Markdown", reply_markup=teclado_inline())
-        except Exception as e:
-            bot.send_message(chat_id, f"❌ Error instalando puertos: {str(e)}", reply_markup=teclado_inline())
-
-# --- CREAR PASO A PASO ---
-def paso_usuario(message):
-    usuario = message.text.strip()
-    msg = bot.send_message(message.chat.id, f"🔑 *Paso 2 de 3:* Escribe la **contraseña** para `{usuario}`:\n_(Ejemplo: 1234)_", parse_mode="Markdown")
-    bot.register_next_step_handler(msg, paso_password, usuario)
-
-def paso_password(message, usuario):
-    password = message.text.strip()
-    msg = bot.send_message(message.chat.id, f"⏳ *Paso 3 de 3:* ¿Cuántos **días** de duración tendrá `{usuario}`?\n_(Ejemplo: 30)_", parse_mode="Markdown")
-    bot.register_next_step_handler(msg, finalizar_crear, usuario, password)
-
-def finalizar_crear(message, usuario, password):
+def finalizar_crear(message, cliente):
     try:
         dias = int(message.text.strip())
         fecha_exp = (datetime.now() + timedelta(days=dias)).strftime("%Y-%m-%d")
+        nueva_key = generar_codigo_key()
 
-        cmd = (
-            f"id -u {usuario} &>/dev/null && "
-            f"(usermod -e {fecha_exp} {usuario} && echo '{usuario}:{password}' | chpasswd) || "
-            f"(useradd -M -s /bin/false -e {fecha_exp} {usuario} && echo '{usuario}:{password}' | chpasswd)"
-        )
-        _, error = ejecutar_ssh(cmd)
-        if error and "warning" not in error.lower():
-            raise Exception(error)
+        lineas, sha = leer_base()
+        lineas = [l for l in lineas if not l.startswith("#")]
+        lineas.append(f"{cliente}|{nueva_key}|{fecha_exp}")
+        guardar_base(lineas, sha, f"Nueva key para {cliente}")
 
-        repo = get_repo()
-        contenido = f"USUARIO={usuario}\nPASSWORD={password}\nVENCE={fecha_exp}\nIP={VPS_IP}\nPUERTOS=80,443"
-        ruta = f"usuarios/{usuario}.txt"
-        try:
-            archivo = repo.get_contents(ruta)
-            repo.update_file(ruta, f"Actualizar {usuario}", contenido, archivo.sha)
-        except:
-            repo.create_file(ruta, f"Crear {usuario}", contenido)
-
+        raw_url = f"https://githubusercontent.com{REPO_NAME}/main/{ARCHIVO_KEYS}"
         respuesta = (
-            f"✅ *CUENTA SSH ACTIVA*\n\n"
-            f"🌐 *IP / Host:* `{VPS_IP}`\n"
-            f"👤 *Usuario:* `{usuario}`\n"
-            f"🔑 *Contraseña:* `{password}`\n"
-            f"📅 *Vence:* `{fecha_exp}` ({dias} días)\n"
-            f"🔌 *Puertos:* `22, 80, 443`"
+            f"✅ *KEY GENERADA CON ÉXITO*\n\n"
+            f"👤 *Cliente:* `{cliente}`\n"
+            f"🔑 *Key:* `{nueva_key}`\n"
+            f"📅 *Vence:* `{fecha_exp}` ({dias} días)\n\n"
+            f"🔗 *URL de verificación (Raw):*\n`{raw_url}`"
         )
         bot.send_message(message.chat.id, respuesta, parse_mode="Markdown", reply_markup=teclado_inline())
     except ValueError:
-        bot.send_message(message.chat.id, "❌ Debes escribir solo un número de días (ej: `30`). Vuelve a tocar *➕ Crear SSH*.", parse_mode="Markdown", reply_markup=teclado_inline())
+        bot.send_message(message.chat.id, "❌ Escribe solo un número de días (ej: `30`). Toca *🔑 Generar Key* de nuevo.", parse_mode="Markdown", reply_markup=teclado_inline())
     except Exception as e:
         bot.send_message(message.chat.id, f"❌ Error: {str(e)}", reply_markup=teclado_inline())
 
-# --- RENOVAR PASO A PASO ---
-def paso_renovar_usuario(message):
-    usuario = message.text.strip()
-    msg = bot.send_message(message.chat.id, f"📅 *Paso 2 de 2:* ¿Cuántos **días** quieres darle a `{usuario}`?\n_(Ejemplo: 30)_", parse_mode="Markdown")
-    bot.register_next_step_handler(msg, finalizar_renovar, usuario)
+def paso_dias_renovar(message):
+    busqueda = message.text.strip()
+    msg = bot.send_message(message.chat.id, f"📅 *Paso 2 de 2:* ¿Cuántos **días** nuevos quieres darle a `{busqueda}`?", parse_mode="Markdown")
+    bot.register_next_step_handler(msg, finalizar_renovar, busqueda)
 
-def finalizar_renovar(message, usuario):
+def finalizar_renovar(message, busqueda):
     try:
         dias = int(message.text.strip())
         fecha_exp = (datetime.now() + timedelta(days=dias)).strftime("%Y-%m-%d")
-        _, error = ejecutar_ssh(f"usermod -e {fecha_exp} {usuario}")
-        if error:
-            raise Exception(error)
-        bot.send_message(message.chat.id, f"✅ Usuario `{usuario}` renovado hasta el *{fecha_exp}*.", parse_mode="Markdown", reply_markup=teclado_inline())
+        lineas, sha = leer_base()
+        encontrado = False
+        nuevas_lineas = []
+        for l in lineas:
+            if "|" in l and (l.split("|")[0] == busqueda or l.split("|")[1] == busqueda):
+                p = l.split("|")
+                nuevas_lineas.append(f"{p[0]}|{p[1]}|{fecha_exp}")
+                encontrado = True
+            else:
+                nuevas_lineas.append(l)
+
+        if not encontrado:
+            bot.send_message(message.chat.id, "❌ No se encontró ese cliente o Key.", reply_markup=teclado_inline())
+            return
+
+        guardar_base(nuevas_lineas, sha, f"Renovar {busqueda}")
+        bot.send_message(message.chat.id, f"✅ Key de `{busqueda}` renovada hasta el *{fecha_exp}*.", parse_mode="Markdown", reply_markup=teclado_inline())
     except Exception as e:
         bot.send_message(message.chat.id, f"❌ Error: {str(e)}", reply_markup=teclado_inline())
 
-# --- ELIMINAR ---
 def procesar_borrar(message):
     try:
-        usuario = message.text.strip()
-        ejecutar_ssh(f"pkill -u {usuario}; userdel -f {usuario}")
-        try:
-            repo = get_repo()
-            archivo = repo.get_contents(f"usuarios/{usuario}.txt")
-            repo.delete_file(f"usuarios/{usuario}.txt", f"Borrar {usuario}", archivo.sha)
-        except:
-            pass
-        bot.send_message(message.chat.id, f"🗑️ Usuario `{usuario}` eliminado del VPS y de GitHub.", parse_mode="Markdown", reply_markup=teclado_inline())
+        busqueda = message.text.strip()
+        lineas, sha = leer_base()
+        nuevas_lineas = [l for l in lineas if not ("|" in l and (l.split("|")[0] == busqueda or l.split("|")[1] == busqueda))]
+        if len(nuevas_lineas) == len(lineas):
+            bot.send_message(message.chat.id, "❌ No se encontró ese cliente o Key.", reply_markup=teclado_inline())
+            return
+        guardar_base(nuevas_lineas, sha, f"Eliminar {busqueda}")
+        bot.send_message(message.chat.id, f"🗑️ Key de `{busqueda}` eliminada correctamente.", parse_mode="Markdown", reply_markup=teclado_inline())
     except Exception as e:
         bot.send_message(message.chat.id, f"❌ Error: {str(e)}", reply_markup=teclado_inline())
 
