@@ -10,9 +10,9 @@ from threading import Thread
 
 TOKEN_TELEGRAM = os.environ.get("TOKEN_TELEGRAM", "").strip()
 TOKEN_GITHUB = os.environ.get("TOKEN_GITHUB", "").strip()
-REPO_NAME = "joacoramirez257-dot/base"
+REPO_NAME = "joacoramirez257-dot/base-ssh"
 ARCHIVO_KEYS = "keys.txt"
-URL_SCRIPT_RAW = f"https://githubusercontent.com{REPO_NAME}/main/instalar.sh"
+URL_SCRIPT_RAW = "https://githubusercontent.com"
 ADMIN_ID = int(os.environ.get("ADMIN_ID", "0"))
 
 bot = telebot.TeleBot(TOKEN_TELEGRAM)
@@ -201,3 +201,4 @@ def iniciar_bot():
 if __name__ == "__main__":
     Thread(target=iniciar_bot, daemon=True).start()
     run_web()
+
