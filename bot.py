@@ -6,22 +6,16 @@ from github import Github
 from flask import Flask
 from threading import Thread
 
-TOKEN_TELEGRAM = os.environ.get("TOKEN_TELEGRAM")
-TOKEN_GITHUB = os.environ.get("TOKEN_GITHUB")
+TOKEN_TELEGRAM = os.environ.get("TOKEN_TELEGRAM", "").strip()
+TOKEN_GITHUB = os.environ.get("TOKEN_GITHUB", "").strip()
 REPO_NAME = "joacoramirez257-dot/base"
 
-# --- CONFIGURACIÓN DE TU SERVIDOR VPS (POR IP) ---
-VPS_IP = os.environ.get("VPS_IP", "SIN_IP")
+VPS_IP = os.environ.get("VPS_IP", "SIN_IP").strip()
 VPS_USER = "root"
-VPS_PASS = os.environ.get("VPS_PASS", "SIN_CLAVE")
-
-# Seguridad: Pon aquí tu ID numérico de Telegram si quieres que solo tú uses el bot (0 = todos)
+VPS_PASS = os.environ.get("VPS_PASS", "SIN_CLAVE").strip()
 ADMIN_ID = int(os.environ.get("ADMIN_ID", "0"))
 
 bot = telebot.TeleBot(TOKEN_TELEGRAM)
-g = Github(TOKEN_GITHUB)
-repo = g.get_repo(REPO_NAME)
-
 app = Flask(__name__)
 
 @app.route('/')
@@ -29,7 +23,12 @@ def home():
     return "Bot SSH Activo"
 
 def run_web():
-    app.run(host="0.0.0.0", port=int(os.environ.get("PORT", 8080)))
+    port = int(os.environ.get("PORT", 10000))
+    app.run(host="0.0.0.0", port=port)
+
+def get_repo():
+    g = Github(TOKEN_GITHUB)
+    return g.get_repo(REPO_NAME)
 
 def es_admin(message):
     if ADMIN_ID == 0:
@@ -37,7 +36,7 @@ def es_admin(message):
     return message.from_user.id == ADMIN_ID
 
 def ejecutar_ssh(comando):
-    if VPS_IP == "SIN_IP" or VPS_PASS == "SIN_CLAVE":
+    if VPS_IP == "SIN_IP" or VPS_PASS == "SIN_CLAVE" or not VPS_IP:
         raise Exception("Falta configurar VPS_IP y VPS_PASS en Render.")
     ssh = paramiko.SSHClient()
     ssh.set_missing_host_key_policy(paramiko.AutoAddPolicy())
@@ -78,7 +77,6 @@ def crear_ssh(message):
         usuario, password, dias = datos[1], datos[2], int(datos[3])
         fecha_exp = (datetime.now() + timedelta(days=dias)).strftime("%Y-%m-%d")
 
-        # 1. Crear o actualizar usuario real en el VPS
         cmd = (
             f"id -u {usuario} &>/dev/null && "
             f"(usermod -e {fecha_exp} {usuario} && echo '{usuario}:{password}' | chpasswd) || "
@@ -88,7 +86,7 @@ def crear_ssh(message):
         if error and "warning" not in error.lower():
             raise Exception(error)
 
-        # 2. Guardar respaldo en GitHub sin error 'sha'
+        repo = get_repo()
         contenido = f"USUARIO={usuario}\nPASSWORD={password}\nVENCE={fecha_exp}\nIP={VPS_IP}\nPUERTOS=80,443"
         ruta = f"usuarios/{usuario}.txt"
         try:
@@ -121,11 +119,9 @@ def renovar_ssh(message):
 
         usuario, dias = datos[1], int(datos[2])
         fecha_exp = (datetime.now() + timedelta(days=dias)).strftime("%Y-%m-%d")
-
         _, error = ejecutar_ssh(f"usermod -e {fecha_exp} {usuario}")
         if error:
             raise Exception(error)
-
         bot.reply_to(message, f"🔄 Usuario `{usuario}` renovado hasta el *{fecha_exp}*.", parse_mode="Markdown")
     except Exception as e:
         bot.reply_to(message, f"❌ Error: {str(e)}")
@@ -142,13 +138,12 @@ def borrar_ssh(message):
 
         usuario = datos[1]
         ejecutar_ssh(f"pkill -u {usuario}; userdel -f {usuario}")
-
         try:
+            repo = get_repo()
             archivo = repo.get_contents(f"usuarios/{usuario}.txt")
             repo.delete_file(f"usuarios/{usuario}.txt", f"Borrar {usuario}", archivo.sha)
         except:
             pass
-
         bot.reply_to(message, f"🗑️ Usuario `{usuario}` eliminado del VPS y de GitHub.", parse_mode="Markdown")
     except Exception as e:
         bot.reply_to(message, f"❌ Error: {str(e)}")
@@ -196,6 +191,10 @@ def instalar_puertos(message):
     except Exception as e:
         bot.reply_to(message, f"❌ Error instalando puertos: {str(e)}")
 
+def iniciar_bot():
+    bot.remove_webhook()
+    bot.infinity_polling(skip_pending=True)
+
 if __name__ == "__main__":
-    Thread(target=run_web).start()
-    bot.infinity_polling()
+    Thread(target=iniciar_bot, daemon=True).start()
+    run_web()
